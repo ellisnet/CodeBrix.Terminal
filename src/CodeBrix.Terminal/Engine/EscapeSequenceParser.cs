@@ -295,10 +295,22 @@ public class EscapeSequenceParser : IDisposable {
     static void EmptyExecuteHandler (byte code) { }
     static ParsingState EmptyErrorHandler (ParsingState state) => state;
 
+    // True when an OSC string without ';' is a bare identifier: ASCII digits only,
+    // and small enough for an int
+    static bool IsOscIdentifier (string text)
+    {
+        if (text.Length == 0)
+            return false;
+        foreach (var ch in text)
+            if (ch < '0' || ch > '9')
+                return false;
+        return Int32.TryParse (text, out _);
+    }
+
     // Fallback handlers
     public unsafe PrintHandler PrintHandlerFallback = (data, start, end) => { };
     public Action<byte> ExecuteHandlerFallback = EmptyExecuteHandler;
-    public Action<string, int [], int> CsiHandlerFallback = (collect, parameters, flag) => { Console.WriteLine ("Can not handle ESC-[" + flag); };
+    public Action<string, int [], int> CsiHandlerFallback = (collect, parameters, flag) => { };
     public EscHandler EscHandlerFallback = (collect, flag) => { };
     public Action<int, string> OscHandlerFallback = (identifier, data) => { };
     public IDcsHandler DcsHandlerFallback = new DcsDummy ();
@@ -622,11 +634,14 @@ public class EscapeSequenceParser : IDisposable {
                     osc = "";
                     break;
                 case ParserAction.OscPut:
-                    for (var j = i; ; j++) {
-                        if (j > len || (data [j] < 0x20) || (data [j] > 0x7f && data [j] < 0x9f)) {
-                            var block = new byte [j - (i+1)];
-                            for (int k = i+1; k < j; k++)
-                                block [k-i-1] = data [k];
+                    // data [i] is the byte that triggered OscPut: it is part of the string,
+                    // so the run copied here is data [i .. j), up to the first terminator or
+                    // the end of this chunk (the rest arrives in the next Parse call).
+                    for (var j = i + 1; ; j++) {
+                        if (j >= len || (data [j] < 0x20) || (data [j] > 0x7f && data [j] < 0x9f)) {
+                            var block = new byte [j - i];
+                            for (int k = i; k < j; k++)
+                                block [k-i] = data [k];
                             // TODO: Audit, the code below as I would not like the code below to abort on invalid UTF8
                             // So we need a way of producing memory blocks.
                             osc += System.Text.Encoding.UTF8.GetString (block);
@@ -641,15 +656,17 @@ public class EscapeSequenceParser : IDisposable {
                         // NOTE: OSC subparsing is not part of the original parser
                         // we do basic identifier parsing here to offer a jump table for OSC as well
                         int idx = osc.IndexOf (';');
-                        if (idx == -1) {
+                        if (idx == -1 && !IsOscIdentifier (osc)) {
                             OscHandlerFallback (-1, osc); // this is an error mal-formed OSC
                         } else {
                             // Note: NaN is not handled here
                             // either catch it with the fallback handler
                             // or with an explicit NaN OSC handler
+                            // An OSC made only of digits (no ';') is that identifier with
+                            // empty data, as in xterm: e.g. OSC 104 (reset every palette colour).
                             int identifier = 0;
-                            Int32.TryParse (osc.Substring (0, idx), out identifier);
-                            var content = osc.Substring (idx + 1);
+                            Int32.TryParse (idx == -1 ? osc : osc.Substring (0, idx), out identifier);
+                            var content = idx == -1 ? "" : osc.Substring (idx + 1);
                             // Trigger OSC handler
                             int c = -1;
                             if (OscHandlers.TryGetValue (identifier, out var ohandlers)) {

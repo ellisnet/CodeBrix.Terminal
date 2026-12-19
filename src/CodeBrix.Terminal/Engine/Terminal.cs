@@ -287,7 +287,7 @@ public class Terminal {
     }
 
     /// <summary>
-    /// Reports an error to the system log
+    /// Reports an error through <see cref="DiagnosticReported"/> (dropped when nobody subscribes)
     /// </summary>
     public void Error (string txt, params object [] args)
     {
@@ -295,7 +295,7 @@ public class Terminal {
     }
 
     /// <summary>
-    /// Logs a message to the system log
+    /// Logs a message through <see cref="DiagnosticReported"/> (dropped when nobody subscribes)
     /// </summary>
     public void Log (string text, params object [] args)
     {
@@ -545,6 +545,15 @@ public class Terminal {
     /// is the new <c>Buffer.YDisp</c>.
     /// </summary>
     public event Action<Terminal, int> Scrolled;
+
+    /// <summary>
+    /// Raised when the engine has a diagnostic message: an escape sequence or control
+    /// code it does not handle (the text starts with <c>ERROR:</c>, from <see cref="Error"/>)
+    /// or a log line (<c>LOG:</c>, from <see cref="Log"/>). Each argument follows on its own
+    /// line, as <c>"    0: value"</c>. The engine never writes these to standard output;
+    /// with no subscriber they are dropped.
+    /// </summary>
+    public event Action<Terminal, string> DiagnosticReported;
 
     public event Action<Terminal, string> DataEmitted;
 
@@ -1242,13 +1251,18 @@ public class Terminal {
 
 
     /// <summary>
-    /// Reports a message to the system log
+    /// Hands a diagnostic message to the <see cref="DiagnosticReported"/> subscribers;
+    /// with no subscriber the message is dropped (nothing is written to the console)
     /// </summary>
     void Report (string prefix, string text, object [] args)
     {
-        Console.WriteLine ($"{prefix}: {text}");
+        var handler = DiagnosticReported;
+        if (handler == null)
+            return;
+        var message = new StringBuilder ($"{prefix}: {text}");
         for (int i = 0; i < args.Length; i++)
-            Console.WriteLine ("    {0}: {1}", i, args [i]);
+            message.Append ($"\n    {i}: {args [i]}");
+        handler (this, message.ToString ());
     }
 
     /// <summary>

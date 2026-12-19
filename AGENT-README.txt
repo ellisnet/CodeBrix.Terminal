@@ -303,8 +303,8 @@ Miscellaneous:
 
     int MatchColor(int r1, int g1, int b1)  // nearest index in the 256 palette
     void EmitLineFeed()
-    void Error(string txt, params object[] args)
-    void Log(string text, params object[] args)
+    void Error(string txt, params object[] args)   // raise DiagnosticReported
+    void Log(string text, params object[] args)    //   ("ERROR: ..." / "LOG: ...")
     static string[] GetEnvironmentVariables(string termName = null)
 
 Events:
@@ -316,6 +316,18 @@ Events:
                                                 //   ScrollLines/ScrollToBottom
     event Action<Terminal, string> DataEmitted
     event Action<Terminal> LineFeedEvent
+    event Action<Terminal, string> DiagnosticReported
+                                                // a sequence or control code the
+                                                //   engine does not handle
+                                                //   ("ERROR: Unknown OSC code", then
+                                                //   one "    i: value" line per
+                                                //   argument, joined with \n), or a
+                                                //   Log line. The engine never writes
+                                                //   to standard output: with no
+                                                //   subscriber these are dropped.
+                                                //   To see them:
+                                                //   terminal.DiagnosticReported +=
+                                                //     (t, m) => Console.Error.WriteLine(m);
 
 
 TERMINAL OPTIONS
@@ -816,6 +828,10 @@ Registration:
     void SetOscHandler(int identifier, OscHandler callback)
     void ClearOscHandler(int identifier)
     void SetOscHandlerFallback(Action<int, string> fallback)
+                    // OSC "Ps;Pt": handler Ps gets Pt. OSC of digits only
+                    //   (no ";", e.g. ESC ] 104 BEL): handler Ps gets "".
+                    //   Anything else without ";" goes to the fallback
+                    //   with identifier -1 and the whole string.
 
     void SetEscHandler(string flag, EscHandler callback)
     void ClearEscHandler(string flag)
